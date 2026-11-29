@@ -65,7 +65,7 @@ chk("plain plan carries the expander", grab("plainPlan").includes("toiletsExpand
 chk("smart settled render carries the expander", grab("renderSmart").includes("toiletsExpanderHTML("));
 chk("OSM failure un-loads BOTH panels so 'tap again' can work", grab("loadToilets").includes('wrap.dataset.loaded=""') && grab("loadWonders").includes('wrap.dataset.loaded=""'));
 chk("help sheet explains the new control", /Toilets near/.test(src.slice(0, src.indexOf("<script>"))), "no help row for a new visible control");
-chk("every OSM feature goes through the one shared client", (src.match(/overpassQuery\(/g) || []).length === 5, "expected 1 definition + 4 callers (wonders, en-route, layover step-out, toilets)");
+chk("every OSM feature goes through the one shared client", (src.match(/overpassQuery\(/g) || []).length === 6, "expected 1 definition + 5 callers (wonders, en-route, layover step-out, toilets, food & shops)");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

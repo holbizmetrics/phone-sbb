@@ -564,7 +564,7 @@ async function loadBoard(name, quiet){
       // coordinate, so this costs nothing until tapped.
       $("depOut").innerHTML = boardHeadHTML(disp) +
         (rows || `<div class="empty"><div class="big">&#9788;</div>No departures right now.</div>`) +
-        toiletsExpanderHTML(d.station);
+        foodExpanderHTML(d.station) + toiletsExpanderHTML(d.station);
       wireBoardHead(disp);
       restoreOpenDep();
     }
@@ -2210,7 +2210,7 @@ async function plainPlan(){
     jrnConns = cs;   // render order == the ci the leg buttons index back into
     pgObserve(cs);   // did the step actually move? decided BEFORE the bar is built
     $("jrnOut").innerHTML = shareBarHTML() + pgNote() + viaNote() + catFilterNote(kept.length, raw.length)
-      + cs.map((c,i)=>connCard(c,i)).join("") + toiletsExpanderHTML(cs[0].to?.station) + wondersExpanderHTML(cs[0].to?.station);
+      + cs.map((c,i)=>connCard(c,i)).join("") + foodExpanderHTML(cs[0].to?.station) + wondersExpanderHTML(cs[0].to?.station) + toiletsExpanderHTML(cs[0].to?.station);
     if(weather) fillWeather();
   if(airq) fillAir();
   }catch(e){
@@ -2617,6 +2617,187 @@ async function loadToilets(btn,lat,lon){
     +`<a class="wpin" href="https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}" target="_blank" rel="noopener" title="Open in Maps">${CP(0x1F4CD)}</a></div>`
     +(toiletMeta(w.t)?`<div class="wrich">${esc(toiletMeta(w.t))}</div>`:"")
     +`</div>`).join("");
+}
+
+/* ---- Food & shops near a station (OSM) -- same Overpass client, same honesty rules ----
+   Operator ask 2026-11-29: on the way you want to eat; arriving from another country you
+   need food; and gas-station shops are often the ones still open. Tap-to-load, so it costs
+   nothing until asked, and no sixth service: this is the Overpass client already here.
+   Two markers, both read from the map's opening_hours for TODAY's weekday:
+     24/7       -- the map says it never closes
+     open late  -- today it closes after 22:00, with the closing time shown
+   A marker appears only when the hours text is one of the plain shapes hoursRules() can
+   read. Anything else shows the map's own text, unmarked. No hours listed is said as
+   unknown, never as closed or open. Public holidays are not known to this app. */
+const FOOD_SHOP_M=500, FOOD_EAT_M=300, FOOD_FUEL_M=1500;
+const LATE_AFTER_MIN=22*60;
+const OH_DAYS=["Su","Mo","Tu","We","Th","Fr","Sa"];   // index = Date.getDay()
+function overpassFood(lat,lon){
+  /* No output cap: Overpass does not sort by distance, so "out center 30" would keep an
+     arbitrary 30, not the nearest 30, and a big station has far more than that. */
+  return overpassQuery("food:"+lat+","+lon,
+    `[out:json][timeout:25];(`
+    +`node(around:${FOOD_SHOP_M},${lat},${lon})[shop~"^(supermarket|convenience|kiosk|bakery)$"];`
+    +`way(around:${FOOD_SHOP_M},${lat},${lon})[shop~"^(supermarket|convenience|kiosk|bakery)$"];`
+    +`node(around:${FOOD_EAT_M},${lat},${lon})[amenity~"^(fast_food|restaurant|cafe)$"][name];`
+    +`way(around:${FOOD_EAT_M},${lat},${lon})[amenity~"^(fast_food|restaurant|cafe)$"][name];`
+    +`node(around:${FOOD_FUEL_M},${lat},${lon})[amenity=fuel];`
+    +`way(around:${FOOD_FUEL_M},${lat},${lon})[amenity=fuel];`
+    +`);out center;`);
+}
+// pure: OSM tags -> emoji, label, group ("shop" or "eat") and the radius that group was asked with
+function foodType(t){
+  t=t||{};
+  if(t.amenity==="fuel")        return {e:CP(0x26FD), l:(t.shop&&t.shop!=="no")?"gas station with shop":"gas station", g:"shop", r:FOOD_FUEL_M};
+  if(t.shop==="supermarket")    return {e:CP(0x1F6D2),l:"supermarket", g:"shop", r:FOOD_SHOP_M};
+  if(t.shop==="convenience")    return {e:CP(0x1F3EA),l:"convenience store", g:"shop", r:FOOD_SHOP_M};
+  if(t.shop==="kiosk")          return {e:CP(0x1F3EA),l:"kiosk", g:"shop", r:FOOD_SHOP_M};
+  if(t.shop==="bakery")         return {e:CP(0x1F950),l:"bakery", g:"shop", r:FOOD_SHOP_M};
+  if(t.amenity==="fast_food")   return {e:CP(0x1F354),l:"fast food", g:"eat", r:FOOD_EAT_M};
+  if(t.amenity==="restaurant")  return {e:CP(0x1F37D),l:"restaurant", g:"eat", r:FOOD_EAT_M};
+  if(t.amenity==="cafe")        return {e:CP(0x2615), l:"café", g:"eat", r:FOOD_EAT_M};
+  return null;
+}
+/* pure: an opening_hours text -> its rules, or null when it is not one of the plain shapes.
+   Read: "24/7" · "06:00-22:00" · "Mo-Fr 06:00-22:00; Sa 08:00-20:00" · "Mo,We 08:00-12:00,14:00-18:00"
+         · "Su,PH closed" · rules joined by ";" (a later rule replaces an earlier one for its days)
+         or by "," before a day name (adds to it).
+   NOT read (null, so the caller shows the text unmarked): months, week numbers, sunrise/sunset,
+   comments, "PH -1 day", open-ended "22:00+", and anything else. Guessing a marker from a text
+   only half understood would be a reading that is not one. */
+function hoursRules(text){
+  const clean=String(text||"").trim();
+  if(!clean) return null;
+  if(clean==="24/7") return [{days:null, ranges:[[0,1440]], adds:false}];
+  const DAY="(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)";
+  const ruleShape=new RegExp(`^(?:(${DAY}(?:-${DAY})?(?:,\\s?${DAY}(?:-${DAY})?)*)\\s+)?(off|closed|24/7|\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}(?:,\\s?\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2})*)$`);
+  const rules=[];
+  for(const semicolonPart of clean.split(";")){
+    const pieces=semicolonPart.trim().split(new RegExp(`(?<=\\d|off|closed),\\s*(?=${DAY})`));
+    for(let pieceIndex=0; pieceIndex<pieces.length; pieceIndex++){
+      const piece=pieces[pieceIndex].trim();
+      if(!piece){ if(pieces.length===1) continue; return null; }   // a trailing ";" is fine, an empty piece inside is not
+      const match=ruleShape.exec(piece);
+      if(!match) return null;
+      let days=null;
+      if(match[1]){
+        days=new Set();
+        for(const item of match[1].split(",")){
+          const [first,last]=item.trim().split("-");
+          if(first==="PH"||last==="PH"){ if(last) return null; continue; }   // "PH" alone is skipped: this app does not know holidays
+          const from=OH_DAYS.indexOf(first), to=last?OH_DAYS.indexOf(last):from;
+          for(let day=from;;day=(day+1)%7){ days.add(day); if(day===to) break; }
+        }
+      }
+      let ranges=[];
+      if(match[2]==="24/7") ranges=[[0,1440]];
+      else if(match[2]!=="off" && match[2]!=="closed"){
+        for(const span of match[2].split(",")){
+          const [open,close]=span.trim().split("-").map(clock=>{ const [hour,minute]=clock.split(":").map(Number); return hour*60+minute; });
+          if(open>1440||close>1440) return null;
+          ranges.push([open, close<=open ? close+1440 : close]);   // "18:00-02:00" runs past midnight
+        }
+      }
+      rules.push({days, ranges, adds:pieceIndex>0});
+    }
+  }
+  return rules.length?rules:null;
+}
+// pure: the ranges (minutes from midnight) that apply on one weekday; [] = the text lists that day as closed or not at all
+function hoursOnDay(rules, weekday){
+  let ranges=[];
+  for(const rule of rules){
+    if(rule.days && !rule.days.has(weekday)) continue;
+    ranges = rule.adds ? ranges.concat(rule.ranges) : rule.ranges.slice();
+  }
+  return ranges;
+}
+/* pure: opening_hours text + weekday -> {always, late, till}. All false/"" when the text is absent
+   or not readable -- which the caller must show as "unknown", never as "not late". */
+function hoursMark(text, weekday){
+  const none={always:false, late:false, till:""};
+  const rules=hoursRules(text);
+  if(!rules) return none;
+  const everyDayAllDay=OH_DAYS.every((_,day)=>{ const ranges=hoursOnDay(rules,day); return ranges.length===1 && ranges[0][0]===0 && ranges[0][1]===1440; });
+  if(everyDayAllDay) return {always:true, late:false, till:""};
+  const today=hoursOnDay(rules, weekday);
+  if(!today.length) return none;
+  const lastClose=Math.max(...today.map(range=>range[1]));
+  if(lastClose<=LATE_AFTER_MIN) return none;
+  const wrapped=lastClose%1440, hour=(lastClose===1440)?24:Math.floor(wrapped/60), minute=wrapped%60;
+  return {always:false, late:true, till:String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")};
+}
+/* pure: Overpass elements -> {shops, eat}, each nearest first. The two headline answers
+   ("is anything open all night?" / "is anything open late?") are guaranteed a row in the
+   shops list: the nearest 24/7 place and the nearest open-late place displace the last
+   entries rather than being crowded out by six nearer bakeries. */
+function foodRows(els, lat, lon, weekday){
+  const seen=new Set(), shops=[], eat=[];
+  for(const element of els||[]){
+    const tags=element.tags||{};
+    const type=foodType(tags);
+    if(!type) continue;
+    const name=tags.name||tags.brand||(tags.amenity==="fuel"?(tags.operator||"Gas station"):"");
+    if(!name) continue;
+    const placeLat=element.lat??element.center?.lat, placeLon=element.lon??element.center?.lon;
+    if(placeLat==null||placeLon==null) continue;
+    const metres=Math.round(haversineKm(+lat,+lon,placeLat,placeLon)*1000);
+    if(metres>type.r) continue;   // "around" is a circle over OSM geometry; re-check against OUR radius
+    const key=name+"@"+(+placeLat).toFixed(4)+","+(+placeLon).toFixed(4);   // a node and its building way are one shop; two Coops 300 m apart are two
+    if(seen.has(key)) continue;
+    seen.add(key);
+    (type.g==="shop"?shops:eat).push({name, type, metres, lat:placeLat, lon:placeLon, hours:tags.opening_hours||"", mark:hoursMark(tags.opening_hours, weekday)});
+  }
+  const nearest=(a,b)=>a.metres-b.metres;
+  shops.sort(nearest); eat.sort(nearest);
+  const topShops=shops.slice(0,6);
+  /* ...and so is the nearest gas station, marked or not: it is asked for at three times the shop
+     radius precisely because it is the likeliest thing still open, so it must not vanish behind
+     six nearer shops just because the map has no hours for it. */
+  const guaranteed=[shops.find(place=>place.mark.always), shops.find(place=>place.mark.late), shops.find(place=>place.type.r===FOOD_FUEL_M)].filter(Boolean);
+  let slot=topShops.length-1;
+  for(const place of guaranteed){
+    if(topShops.includes(place)) continue;
+    while(slot>=0 && guaranteed.includes(topShops[slot])) slot--;
+    if(slot<0) break;
+    topShops[slot--]=place;
+  }
+  topShops.sort(nearest);
+  return {shops:topShops, eat:eat.slice(0,5)};
+}
+function foodExpanderHTML(place){
+  if(!place||!place.coordinate) return "";
+  const lat=place.coordinate.x, lon=place.coordinate.y;   // transport.opendata.ch: x is LATITUDE
+  if(lat==null||lon==null) return "";
+  return `<div class="wonders"><button class="wtoggle" onclick="loadFood(this,${lat},${lon})">`
+    +`${CP(0x1F6D2)} Food &amp; shops near ${esc(place.name||"here")}<span class="wchev">&#9662;</span>`
+    +`</button><div class="wbody"></div></div>`;
+}
+function foodCardHTML(place){
+  const marker = place.mark.always ? `<b>24/7</b>`
+    : place.mark.late ? `<b>open late &#183; till ${esc(place.mark.till)}</b>` : "";
+  const hoursLine = place.mark.always ? marker
+    : place.hours ? (marker?marker+" &#183; ":"")+esc(place.hours)
+    : "hours not in the map";
+  return `<div class="wcard"><div class="wmain"><span class="wemoji">${place.type.e}</span><span class="wname">${esc(place.name)}</span>`
+    +`<span class="wmeta">${esc(place.type.l)} &#183; ${place.metres}&#8201;m</span>`
+    +`<a class="wpin" href="https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lon}" target="_blank" rel="noopener" title="Open in Maps">${CP(0x1F4CD)}</a></div>`
+    +`<div class="wrich"><span class="wtext">${hoursLine}</span></div></div>`;
+}
+async function loadFood(btn,lat,lon){
+  const wrap=btn.closest(".wonders"), body=wrap.querySelector(".wbody");
+  if(wrap.dataset.loaded) return;
+  wrap.dataset.loaded="1"; btn.classList.add("open");
+  body.innerHTML=`<div class="wloading">searching nearby&#8230;</div>`;
+  const els=await overpassFood(lat,lon);
+  if(els===null){ wrap.dataset.loaded=""; btn.classList.remove("open"); body.innerHTML=`<div class="wempty">Could not reach the map data just now. That is not the same as nothing being here &#8212; tap again to retry.</div>`; return; }
+  const weekday=new Date().getDay();
+  const rows=foodRows(els, lat, lon, weekday);
+  if(!rows.shops.length && !rows.eat.length){ body.innerHTML=`<div class="wempty">OpenStreetMap lists no food shops within ${FOOD_SHOP_M}&#8201;m and no gas station within ${FOOD_FUEL_M/1000}&#8201;km. Larger stations often have a kiosk the map does not know.</div>`; return; }
+  body.innerHTML=
+    (rows.shops.length?`<div class="wloading">Shops and gas stations</div>`+rows.shops.map(foodCardHTML).join(""):"")
+    +(rows.eat.length?`<div class="wloading">Places to eat within ${FOOD_EAT_M}&#8201;m</div>`+rows.eat.map(foodCardHTML).join(""):"")
+    +`<div class="wempty">Hours are what OpenStreetMap lists for a normal ${["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][weekday]}. Public holidays are not checked, and no hours listed means unknown, not closed.</div>`;
 }
 
 function wonderCard(w,i){
@@ -3322,7 +3503,7 @@ function renderSmart(base, swept, baseline, searching, reqErr, nKept, nRaw, unsw
     + (searching?`<div class="shint">&#8987; searching wider routes&#8230;</div>`
                 :jrnZoneFact()+`<div id="jlh"></div>`)   // route-level facts, settled render only (one request per search, not per phase)
     + top.map((c,i)=>connCard(c,i)).join("")
-    + (searching?"":toiletsExpanderHTML((base[0]||swept[0])?.to?.station) + wondersExpanderHTML((base[0]||swept[0])?.to?.station));   // expanders only on the settled render
+    + (searching?"":foodExpanderHTML((base[0]||swept[0])?.to?.station) + wondersExpanderHTML((base[0]||swept[0])?.to?.station) + toiletsExpanderHTML((base[0]||swept[0])?.to?.station));   // expanders only on the settled render
   if(weather) fillWeather();
   if(airq) fillAir();
 }
