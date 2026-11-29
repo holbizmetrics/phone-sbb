@@ -46,26 +46,30 @@ const F = new Function("overpassQuery", `
 `)((key, q) => { captured.push({ key, q }); return Promise.resolve([]); });
 
 const SU = 0, MO = 1, TU = 2, WE = 3, TH = 4, FR = 5, SA = 6;
-const mark = (text, day) => { const m = F.hoursMark(text, day); return m.always ? "24/7" : m.late ? "late:" + m.till : ""; };
+const mark = (text, day) => { const m = F.hoursMark(text, day); return m.always ? "24/7" : m.late ? "late:" + m.till : m.closed ? "closed" : ""; };
 
 // ---- the marks ----
 // control: no text -> no mark, so a positive below cannot be a default
 chk("control: no hours text -> no mark", mark("", MO) === "" && mark(undefined, MO) === "");
 chk("'24/7' -> 24/7 on any day", mark("24/7", MO) === "24/7" && mark("24/7", SU) === "24/7");
 chk("'Mo-Su 00:00-24:00' is 24/7 too", mark("Mo-Su 00:00-24:00", WE) === "24/7");
-chk("all day on weekdays only is NOT 24/7 (it is open late on those days)", mark("Mo-Fr 00:00-24:00", MO) === "late:24:00" && mark("Mo-Fr 00:00-24:00", SA) === "", mark("Mo-Fr 00:00-24:00", MO));
+chk("all day on weekdays only is NOT 24/7 (it is open late on those days)", mark("Mo-Fr 00:00-24:00", MO) === "late:24:00" && mark("Mo-Fr 00:00-24:00", SA) === "closed", mark("Mo-Fr 00:00-24:00", MO));
 chk("closing at exactly 22:00 is not late", mark("Mo-Sa 06:00-22:00", MO) === "");
 chk("closing at 22:30 is late, with the time", mark("Mo-Sa 06:00-22:30", MO) === "late:22:30");
 chk("'Mo-Su 06:00-24:00' -> late till 24:00", mark("Mo-Su 06:00-24:00", TU) === "late:24:00");
 chk("the mark is for TODAY: late on Saturday only", mark("Mo-Fr 07:00-19:00; Sa 08:00-23:30", FR) === "" && mark("Mo-Fr 07:00-19:00; Sa 08:00-23:30", SA) === "late:23:30");
-chk("a day the text does not list -> no mark", mark("Mo-Fr 07:00-19:00; Sa 08:00-23:30", SU) === "");
+chk("a day the text does not list -> closed today", mark("Mo-Fr 07:00-19:00; Sa 08:00-23:30", SU) === "closed");
+chk("control: an ordinary open day gets neither closed nor late", mark("Mo-Fr 07:00-19:00; Sa 08:00-23:30", FR) === "");
+chk("'Su off' -> closed today on Sunday only", mark("Mo-Sa 10:00-20:00; Su off", SU) === "closed" && mark("Mo-Sa 10:00-20:00; Su off", SA) === "");
+chk("yesterday runs past midnight -> NOT said closed today (the door may still be open at 01:00)", mark("Fr,Sa 17:00-02:00", SU) === "" && mark("Fr,Sa 17:00-02:00", MO) === "closed", mark("Fr,Sa 17:00-02:00", SU) + "|" + mark("Fr,Sa 17:00-02:00", MO));
+chk("unreadable text is never said closed today", mark("Mo-Fr 08:00-23:00; PH -1 day 07:30-17:00", SU) === "" && mark("", SU) === "");
 chk("past midnight: comma-joined day rules, each read for its own day",
   mark("Mo-We 08:00-01:00, Th 08:00-03:00, Fr 08:00-06:00", MO) === "late:01:00" && mark("Mo-We 08:00-01:00, Th 08:00-03:00, Fr 08:00-06:00", TH) === "late:03:00",
   mark("Mo-We 08:00-01:00, Th 08:00-03:00, Fr 08:00-06:00", TH));
-chk("day list + two time ranges", mark("Mo,We 08:00-12:00,14:00-23:00", WE) === "late:23:00" && mark("Mo,We 08:00-12:00,14:00-23:00", TU) === "");
-chk("'Su,PH closed' closes Sunday and leaves Monday late", mark("Mo-Sa 06:00-23:00; Su,PH closed", SU) === "" && mark("Mo-Sa 06:00-23:00; Su,PH closed", MO) === "late:23:00");
-chk("a later ';' rule replaces an earlier one for its day", mark("Mo-Su 06:00-23:00; Su 08:00-18:00", SU) === "" && mark("Mo-Su 06:00-23:00; Su 08:00-18:00", MO) === "late:23:00");
-chk("a day range that wraps the week (Fr-Mo)", mark("Fr-Mo 10:00-23:00", SU) === "late:23:00" && mark("Fr-Mo 10:00-23:00", WE) === "");
+chk("day list + two time ranges", mark("Mo,We 08:00-12:00,14:00-23:00", WE) === "late:23:00" && mark("Mo,We 08:00-12:00,14:00-23:00", TU) === "closed");
+chk("'Su,PH closed' closes Sunday and leaves Monday late", mark("Mo-Sa 06:00-23:00; Su,PH closed", SU) === "closed" && mark("Mo-Sa 06:00-23:00; Su,PH closed", MO) === "late:23:00");
+chk("a later ';' rule replaces an earlier one for its day (open till 18:00 is neither late nor closed)", mark("Mo-Su 06:00-23:00; Su 08:00-18:00", SU) === "" && mark("Mo-Su 06:00-23:00; Su 08:00-18:00", MO) === "late:23:00");
+chk("a day range that wraps the week (Fr-Mo)", mark("Fr-Mo 10:00-23:00", SU) === "late:23:00" && mark("Fr-Mo 10:00-23:00", WE) === "closed");
 // texts the parser must REFUSE: each has a readable late part, and still gets no mark
 for (const unread of [
   "Mo-Fr 08:00-23:00; PH -1 day 07:30-17:00",
@@ -141,6 +145,7 @@ chk("places to eat are capped at five", F.foodRows(eaters, LAT, LON, MO).eat.len
 
 // ---- the card ----
 const card = (tags, day = MO) => F.foodCardHTML(F.foodRows([node(100, tags)], LAT, LON, day).shops[0]);
+chk("closed today shows the mark and the map's own text", /<b>closed today<\/b> &#183; Mo-Sa 08:00-20:00/.test(card({ shop: "kiosk", name: "K", opening_hours: "Mo-Sa 08:00-20:00" }, SU)) && !card({ shop: "kiosk", name: "K", opening_hours: "Mo-Sa 08:00-20:00" }, MO).includes("closed today"));
 chk("no hours in the map is said as that", card({ shop: "kiosk", name: "K" }).includes("hours not in the map"));
 chk("24/7 is shown as the mark", card({ shop: "kiosk", name: "K", opening_hours: "24/7" }).includes("<b>24/7</b>"));
 chk("open late shows the mark, the time and the map's own text", /<b>open late &#183; till 24:00<\/b> &#183; Mo-Su 06:00-24:00/.test(card({ shop: "kiosk", name: "K", opening_hours: "Mo-Su 06:00-24:00" })));
@@ -166,7 +171,7 @@ chk("plain plan carries the expander", grab("plainPlan").includes("foodExpanderH
 chk("smart settled render carries the expander", grab("renderSmart").includes("foodExpanderHTML("));
 chk("a map outage un-loads the panel so 'tap again' can work, and is not said as 'nothing here'", grab("loadFood").includes('wrap.dataset.loaded=""') && grab("loadFood").includes("not the same as nothing being here"));
 chk("the panel says holidays are not checked and unknown is not closed", grab("loadFood").includes("Public holidays are not checked") && grab("loadFood").includes("unknown, not closed"));
-chk("help sheet explains the new control and both marks", /Food &amp; shops near/.test(src.slice(0, src.indexOf("<script>"))) && /open late/.test(src.slice(0, src.indexOf("<script>"))), "no help row for a new visible control");
+chk("help sheet explains the new control and both marks", /Food &amp; shops near/.test(src.slice(0, src.indexOf("<script>"))) && /open late/.test(src.slice(0, src.indexOf("<script>"))) && /closed today/.test(src.slice(0, src.indexOf("<script>"))), "no help row for a new visible control");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

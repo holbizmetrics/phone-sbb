@@ -258,6 +258,26 @@ fixtures, so it passed on the phone and failed in UTC — a test pinned to one t
 makes a claim about the machine, not about the code. The fixtures now build their offsets from the
 runner's own clock, and the suite is verified green in five zones including a half-hour one.
 
+**T14. Nearest place by name, with the connection (operator, 2026-11-29; planned, unbuilt).**
+The operator opened the new *Food & shops near* panel at Kloten, Zum Wilden Mann looking for the
+nearest Subway (the sandwich chain). The panel cannot answer that: places to eat are asked for
+within 300 m, five are shown, and nothing can be asked for by name.
+
+Feasibility, measured the same day: an Overpass search by name or brand within 8 km of that stop
+returned three Subways (3.16 km, 5.37 km, 5.44 km in a straight line), two with opening hours.
+So the data is there, on a service the app already uses (no sixth service).
+
+What it must be, to stay Rail and not become a place finder:
+- one row: *nearest ⟨name⟩ from this stop*, tap to load, never as-you-type;
+- the answer is the two or three nearest **with the public-transport connection to each**, since
+  straight-line nearest is not reachable nearest. The place-to-stops lookup and the planner exist;
+  joining them is the work;
+- hours and the 24/7 / open late / closed today marks, from the same reader the food panel uses.
+
+Known costs: a several-kilometre name search is heavier for the public Overpass mirrors than the
+300 m lookups, and on 2026-11-29 those mirrors were slow or failing for hours. An outage must
+read as an outage, as everywhere else in the app.
+
 ### Harness work, 2026-07-29 — two gates that were comments asking for care
 
 Both guard the same shape from opposite ends: **a check that is green over the wrong denominator.**

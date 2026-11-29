@@ -134,9 +134,10 @@ Turn the toggle off any time for the plain, single-list view.
   saying nothing.
 - **Food & shops near here** — under the departure board and under a planned journey:
   supermarkets, convenience stores, kiosks and bakeries within 500 m, places to eat
-  within 300 m and gas stations within 1.5 km, from OpenStreetMap, nearest first. Two
-  marks read from the map's opening hours for today's weekday: **24/7** (never closes)
-  and **open late** (closes after 22:00 today, time shown). A mark appears only when the
+  within 300 m and gas stations within 1.5 km, from OpenStreetMap, nearest first. Three
+  marks read from the map's opening hours for today's weekday: **24/7** (never closes),
+  **open late** (closes after 22:00 today, time shown) and **closed today** (the hours
+  list nothing for today). A mark appears only when the
   hours are in a plain form the app can read; otherwise the map's own text is shown.
   No hours listed is said as unknown. Public holidays are not checked.
 - **Toilets near here** — under the departure board and under a planned journey:

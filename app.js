@@ -2623,9 +2623,11 @@ async function loadToilets(btn,lat,lon){
    Operator ask 2026-11-29: on the way you want to eat; arriving from another country you
    need food; and gas-station shops are often the ones still open. Tap-to-load, so it costs
    nothing until asked, and no sixth service: this is the Overpass client already here.
-   Two markers, both read from the map's opening_hours for TODAY's weekday:
-     24/7       -- the map says it never closes
-     open late  -- today it closes after 22:00, with the closing time shown
+   Three markers, all read from the map's opening_hours for TODAY's weekday:
+     24/7          -- the map says it never closes
+     open late     -- today it closes after 22:00, with the closing time shown
+     closed today  -- the map's hours list nothing for today (added the same day: on a Sunday the
+                      panel showed Lidl's weekday hours and left the reader to work out the rest)
    A marker appears only when the hours text is one of the plain shapes hoursRules() can
    read. Anything else shows the map's own text, unmarked. No hours listed is said as
    unknown, never as closed or open. Public holidays are not known to this app. */
@@ -2712,20 +2714,26 @@ function hoursOnDay(rules, weekday){
   }
   return ranges;
 }
-/* pure: opening_hours text + weekday -> {always, late, till}. All false/"" when the text is absent
-   or not readable -- which the caller must show as "unknown", never as "not late". */
+/* pure: opening_hours text + weekday -> {always, late, till, closed}. All false/"" when the text is
+   absent or not readable -- which the caller must show as "unknown", never as "not late" or "open". */
 function hoursMark(text, weekday){
-  const none={always:false, late:false, till:""};
+  const none={always:false, late:false, till:"", closed:false};
   const rules=hoursRules(text);
   if(!rules) return none;
   const everyDayAllDay=OH_DAYS.every((_,day)=>{ const ranges=hoursOnDay(rules,day); return ranges.length===1 && ranges[0][0]===0 && ranges[0][1]===1440; });
-  if(everyDayAllDay) return {always:true, late:false, till:""};
+  if(everyDayAllDay) return {always:true, late:false, till:"", closed:false};
   const today=hoursOnDay(rules, weekday);
-  if(!today.length) return none;
+  if(!today.length){
+    /* Nothing listed for today. But "Sa 17:00-02:00" is still open in the first hours of Sunday,
+       and this function knows the weekday, not the clock: when yesterday runs past midnight, say
+       nothing rather than "closed today" to someone standing outside an open door at 01:00. */
+    const yesterdayRunsOver=hoursOnDay(rules,(weekday+6)%7).some(range=>range[1]>1440);
+    return yesterdayRunsOver ? none : {always:false, late:false, till:"", closed:true};
+  }
   const lastClose=Math.max(...today.map(range=>range[1]));
   if(lastClose<=LATE_AFTER_MIN) return none;
   const wrapped=lastClose%1440, hour=(lastClose===1440)?24:Math.floor(wrapped/60), minute=wrapped%60;
-  return {always:false, late:true, till:String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")};
+  return {always:false, late:true, till:String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0"), closed:false};
 }
 /* pure: Overpass elements -> {shops, eat}, each nearest first. The two headline answers
    ("is anything open all night?" / "is anything open late?") are guaranteed a row in the
@@ -2775,7 +2783,8 @@ function foodExpanderHTML(place){
 }
 function foodCardHTML(place){
   const marker = place.mark.always ? `<b>24/7</b>`
-    : place.mark.late ? `<b>open late &#183; till ${esc(place.mark.till)}</b>` : "";
+    : place.mark.late ? `<b>open late &#183; till ${esc(place.mark.till)}</b>`
+    : place.mark.closed ? `<b>closed today</b>` : "";
   const hoursLine = place.mark.always ? marker
     : place.hours ? (marker?marker+" &#183; ":"")+esc(place.hours)
     : "hours not in the map";
