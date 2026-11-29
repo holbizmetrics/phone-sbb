@@ -258,7 +258,7 @@ fixtures, so it passed on the phone and failed in UTC — a test pinned to one t
 makes a claim about the machine, not about the code. The fixtures now build their offsets from the
 runner's own clock, and the suite is verified green in five zones including a half-hour one.
 
-**T14. Nearest place by name, with the connection (operator, 2026-11-29; planned, unbuilt).**
+**T18. Nearest place by name, with the connection (operator, 2026-11-29; planned, unbuilt).**
 The operator opened the new *Food & shops near* panel at Kloten, Zum Wilden Mann looking for the
 nearest Subway (the sandwich chain). The panel cannot answer that: places to eat are asked for
 within 300 m, five are shown, and nothing can be asked for by name.
