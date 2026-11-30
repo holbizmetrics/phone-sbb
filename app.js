@@ -2518,7 +2518,10 @@ function overpass(lat,lon){
     +`way(around:8000,${lat},${lon})[natural~"^(cave_entrance|waterfall|peak|glacier)$"];`
     +`node(around:8000,${lat},${lon})[waterway=waterfall];`
     +`way(around:8000,${lat},${lon})[waterway=waterfall];`
-    +`);out center 40;`);
+    /* No output cap (2026-11-30). Overpass does not sort by distance, so "out center 40" kept an
+       arbitrary 40 and the panel then showed the nearest five OF THOSE. Measured the same day:
+       130 entries within 8 km of Zermatt, 102 at Interlaken Ost, 177 at Zuerich HB. */
+    +`);out center;`);
 }
 function wondersExpanderHTML(dest){
   if(!dest||!dest.coordinate) return "";
@@ -2569,7 +2572,7 @@ function overpassToilets(lat,lon){
     `[out:json][timeout:25];(`
     +`node(around:500,${lat},${lon})[amenity=toilets];`
     +`way(around:500,${lat},${lon})[amenity=toilets];`
-    +`);out center 30;`);
+    +`);out center;`);   // no cap: a cap keeps an arbitrary N, not the nearest N
 }
 // pure: OSM tags -> the one line under a toilet's name. Says only what the tags say;
 // an absent tag is absent, never "free" or "accessible" by default.
@@ -2857,7 +2860,7 @@ function layoverSpots(lat,lon,r){
     +`node(around:${r},${lat},${lon})[tourism~"^(viewpoint|museum)$"][name];`
     +`node(around:${r},${lat},${lon})[historic~"^(castle|monument)$"][name];`
     +`way(around:${r},${lat},${lon})[leisure=park][name];`
-    +`);out center 30;`);
+    +`);out center;`);   // no cap: at a big station 30 arbitrary places are not the 30 nearest
 }
 function layoverRows(els, lat, lon, r){
   const seen=new Set(), list=[];
