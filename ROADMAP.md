@@ -285,6 +285,14 @@ Known costs: a several-kilometre name search is heavier for the public Overpass 
 300 m lookups, and on 2026-11-29 those mirrors were slow or failing for hours. An outage must
 read as an outage, as everywhere else in the app.
 
+**T19. Viewing options for the panels under a board or journey (operator, 2026-11-29; noted, not started).**
+When the food panel was added, the operator pointed out that reading about food and then seeing
+toilets next is not to everyone's taste. The order is now fixed: food first, natural wonders,
+toilets last. His follow-up: later, give people who want it differently a way to choose, for
+example the order of the panels or which ones are shown. Nothing is designed. If built, the choice
+would be the app's second setting (the first is the nearby-spots switch on the pinned bar), and it
+must not hide the toilets panel by default.
+
 ### Harness work, 2026-07-29 — two gates that were comments asking for care
 
 Both guard the same shape from opposite ends: **a check that is green over the wrong denominator.**
