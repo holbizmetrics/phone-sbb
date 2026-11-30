@@ -161,8 +161,8 @@ function build(elements, passList = PASSLIST) {
 {
   const hosts = (src.match(/const OVERPASS_HOSTS=\[[^\]]+\]/) || [""])[0];
   chk("there is exactly one Overpass mirror list", (src.match(/overpass-api\.de\/api\/interpreter/g) || []).length === 1, hosts);
-  chk("all five OSM features go through overpassQuery", (src.match(/overpassQuery\(/g) || []).length === 6,
-    "expected 1 definition + 5 callers (wonders, en-route, layover step-out, toilets since 2026-09-03, food & shops since 2026-11-29)");
+  chk("all six OSM features go through overpassQuery", (src.match(/overpassQuery\(/g) || []).length === 7,
+    "expected 1 definition + 5 callers (wonders, en-route, layover step-out, toilets since 2026-09-03, food & shops since 2026-11-29, name search since 2026-11-30)");
 }
 {
   let tries = 0;

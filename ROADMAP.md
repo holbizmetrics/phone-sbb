@@ -258,7 +258,14 @@ fixtures, so it passed on the phone and failed in UTC — a test pinned to one t
 makes a claim about the machine, not about the code. The fixtures now build their offsets from the
 runner's own clock, and the suite is verified green in five zones including a half-hour one.
 
-**T18. Nearest place by name, with the connection (operator, 2026-11-29; planned, unbuilt).**
+**T18. Nearest place by name, with the connection (operator, 2026-11-29). FIRST SLICE BUILT 2026-11-30.**
+Built: a *Find nearest* row at the bottom of the food panel (name or brand, 8 km, nearest three
+with the total, hours and marks), and a *Plan the trip* button per result that looks up the stop
+nearest the place and hands both ends to the existing planner. `tests/name-search.mjs`.
+Not built: ranking by travel time instead of straight line (the trip is one tap per result, not
+computed for all three up front, to keep it to one map request per search), and the search is
+only reachable from the food panel. Seen live: not yet.
+*The original entry follows.*
 The operator opened the new *Food & shops near* panel at Kloten, Zum Wilden Mann looking for the
 nearest Subway (the sandwich chain). The panel cannot answer that: places to eat are asked for
 within 300 m, five are shown, and nothing can be asked for by name.

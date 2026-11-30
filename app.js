@@ -2780,7 +2780,7 @@ function foodExpanderHTML(place){
   if(!place||!place.coordinate) return "";
   const lat=place.coordinate.x, lon=place.coordinate.y;   // transport.opendata.ch: x is LATITUDE
   if(lat==null||lon==null) return "";
-  return `<div class="wonders"><button class="wtoggle" onclick="loadFood(this,${lat},${lon})">`
+  return `<div class="wonders" data-lat="${lat}" data-lon="${lon}" data-stn="${esc(place.name||"")}"><button class="wtoggle" onclick="loadFood(this,${lat},${lon})">`
     +`${CP(0x1F6D2)} Food &amp; shops near ${esc(place.name||"here")}<span class="wchev">&#9662;</span>`
     +`</button><div class="wbody"></div></div>`;
 }
@@ -2805,11 +2805,134 @@ async function loadFood(btn,lat,lon){
   if(els===null){ wrap.dataset.loaded=""; btn.classList.remove("open"); body.innerHTML=`<div class="wempty">Could not reach the map data just now. That is not the same as nothing being here &#8212; tap again to retry.</div>`; return; }
   const weekday=new Date().getDay();
   const rows=foodRows(els, lat, lon, weekday);
-  if(!rows.shops.length && !rows.eat.length){ body.innerHTML=`<div class="wempty">OpenStreetMap lists no food shops within ${FOOD_SHOP_M}&#8201;m and no gas station within ${FOOD_FUEL_M/1000}&#8201;km. Larger stations often have a kiosk the map does not know.</div>`; return; }
+  if(!rows.shops.length && !rows.eat.length){ body.innerHTML=`<div class="wempty">OpenStreetMap lists no food shops within ${FOOD_SHOP_M}&#8201;m and no gas station within ${FOOD_FUEL_M/1000}&#8201;km. Larger stations often have a kiosk the map does not know.</div>`+nameFinderHTML(); return; }
   body.innerHTML=
     (rows.shops.length?`<div class="wloading">Shops and gas stations</div>`+rows.shops.map(foodCardHTML).join(""):"")
     +(rows.eat.length?`<div class="wloading">Places to eat within ${FOOD_EAT_M}&#8201;m</div>`+rows.eat.map(foodCardHTML).join(""):"")
-    +`<div class="wempty">Hours are what OpenStreetMap lists for a normal ${["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][weekday]}. Public holidays are not checked, and no hours listed means unknown, not closed.</div>`;
+    +`<div class="wempty">Hours are what OpenStreetMap lists for a normal ${["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][weekday]}. Public holidays are not checked, and no hours listed means unknown, not closed.</div>`
+    +nameFinderHTML();
+}
+
+/* ---- Nearest place by name, with the trip (ROADMAP T18) ----
+   Operator, 2026-11-29, standing at Kloten, Zum Wilden Mann and wanting the nearest Subway:
+   the food panel lists what is around a stop, and cannot be asked for a place by name.
+   Measured that day: an Overpass search by name or brand within 8 km of that stop returned
+   three, the nearest 3.16 km away -- and a Domino's 430 m away that a fast-food search missed,
+   because the map tags it only as a restaurant. So the search is by NAME or BRAND, over things
+   tagged as an amenity or a shop.
+
+   What this does and does not claim:
+   - "Nearest" is a STRAIGHT LINE, and the panel says so. That Subway is 3.16 km away and 25 to
+     36 minutes by bus. So every result carries a button that hands the trip to the planner,
+     which is the part only this app can do.
+   - The stop for the trip is looked up on that tap, never for every result up front: one map
+     request per search, one timetable request per trip actually wanted.
+   - It runs on a tap or on Enter, never while typing: a several-kilometre name search is heavy
+     for the shared public Overpass servers.
+   - Hours and the three marks come from the same reader the food panel uses. */
+const NAME_SEARCH_M=8000, NAME_MIN_CHARS=3, NAME_SHOW=3;
+const NAME_SKIP_AMENITY=/^(parking|parking_entrance|parking_space|bicycle_parking|motorcycle_parking|bench|waste_basket|recycling|post_box|charging_station|vending_machine|atm|telephone|shelter|toilets|drinking_water|clock)$/;
+/* pure: what the passenger typed -> the text that goes between the quotes of an Overpass
+   name~"..." filter, matching what was typed LITERALLY. Two layers, in this order:
+   regex metacharacters are escaped (so "a.b" is not "a, anything, b"), then the two characters
+   that mean something inside an Overpass string, backslash and double quote, are escaped (so
+   a typed quote cannot end the string and add a statement of its own). "" = too short. */
+function nameSearchPattern(typed){
+  const clean=String(typed||"").replace(/\s+/g," ").trim();
+  if(clean.length<NAME_MIN_CHARS) return "";
+  return clean.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/\\/g,"\\\\").replace(/"/g,'\\"');
+}
+function overpassNamed(lat,lon,pattern){
+  const around=`(around:${NAME_SEARCH_M},${lat},${lon})`;
+  return overpassQuery("name:"+lat+","+lon+","+pattern.toLowerCase(),
+    `[out:json][timeout:25];(`
+    +`nwr${around}[name~"${pattern}",i][amenity];`
+    +`nwr${around}[name~"${pattern}",i][shop];`
+    +`nwr${around}[brand~"${pattern}",i][amenity];`
+    +`nwr${around}[brand~"${pattern}",i][shop];`
+    +`);out center;`);   // no cap: the nearest three must be the nearest three
+}
+/* pure: Overpass elements -> {top, total}. top = the nearest NAME_SHOW, total = how many
+   matched in all, so the panel can say "3 of 8" instead of implying three is everything. */
+function namedRows(els, lat, lon, weekday){
+  const seen=new Set(), list=[];
+  for(const element of els||[]){
+    const tags=element.tags||{};
+    if(!tags.shop && NAME_SKIP_AMENITY.test(tags.amenity||"")) continue;   // "Parkplatz Coop" is not the Coop
+    const name=tags.name||tags.brand;
+    if(!name) continue;
+    const placeLat=element.lat??element.center?.lat, placeLon=element.lon??element.center?.lon;
+    if(placeLat==null||placeLon==null) continue;
+    const metres=Math.round(haversineKm(+lat,+lon,placeLat,placeLon)*1000);
+    if(metres>NAME_SEARCH_M) continue;   // "around" is a circle over OSM geometry; re-check against OUR radius
+    const key=name+"@"+(+placeLat).toFixed(4)+","+(+placeLon).toFixed(4);
+    if(seen.has(key)) continue;
+    seen.add(key);
+    const known=foodType(tags);
+    list.push({name, kind:known?known.l:String(tags.shop||tags.amenity||"").replace(/_/g," "),
+      emoji:known?known.e:CP(0x1F4CD), metres, lat:placeLat, lon:placeLon,
+      hours:tags.opening_hours||"", mark:hoursMark(tags.opening_hours, weekday)});
+  }
+  list.sort((a,b)=>a.metres-b.metres);
+  return {top:list.slice(0,NAME_SHOW), total:list.length};
+}
+function nameFinderHTML(){
+  return `<div class="wfind"><input class="wfindin" type="search" maxlength="60" enterkeyhint="search" `
+    +`placeholder="Looking for a place by name?" aria-label="Find the nearest place by name" `
+    +`onkeydown="if(event.key==='Enter'){event.preventDefault();findNamed(this.nextElementSibling)}">`
+    +`<button class="wfindbtn" onclick="findNamed(this)">Find nearest</button></div><div class="wfound"></div>`;
+}
+function namedCardHTML(place, fromStation){
+  const marker = place.mark.always ? `<b>24/7</b>`
+    : place.mark.late ? `<b>open late &#183; till ${esc(place.mark.till)}</b>`
+    : place.mark.closed ? `<b>closed today</b>` : "";
+  const hoursLine = place.mark.always ? marker
+    : place.hours ? (marker?marker+" &#183; ":"")+esc(place.hours)
+    : "hours not in the map";
+  const distance = place.metres<1000 ? place.metres+"&#8201;m" : (place.metres/1000).toFixed(1)+"&#8201;km";
+  return `<div class="wcard"><div class="wmain"><span class="wemoji">${place.emoji}</span><span class="wname">${esc(place.name)}</span>`
+    +`<span class="wmeta">${place.kind?esc(place.kind)+" &#183; ":""}${distance}</span>`
+    +`<a class="wpin" href="https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lon}" target="_blank" rel="noopener" title="Open in Maps">${CP(0x1F4CD)}</a></div>`
+    +`<div class="wrich"><span class="wtext">${hoursLine}</span></div>`
+    +`<div class="wtrip"><button class="wfindbtn" onclick="tripToPlace(this,${place.lat},${place.lon})">Plan the trip from ${esc(fromStation||"here")}</button>`
+    +`<span class="wtripmsg"></span></div></div>`;
+}
+async function findNamed(btn){
+  const wrap=btn.closest(".wonders"), box=wrap.querySelector(".wfound"), input=wrap.querySelector(".wfindin");
+  const lat=+wrap.dataset.lat, lon=+wrap.dataset.lon, typed=String(input.value||"").replace(/\s+/g," ").trim();
+  const pattern=nameSearchPattern(typed);
+  if(!pattern){ box.innerHTML=`<div class="wempty">Type at least ${NAME_MIN_CHARS} letters of the name.</div>`; return; }
+  const my=box.dataset.q=String(Date.now()+Math.random());
+  box.innerHTML=`<div class="wloading">searching within ${NAME_SEARCH_M/1000}&#8201;km&#8230; this can take a while</div>`;
+  const els=await overpassNamed(lat,lon,pattern);
+  if(box.dataset.q!==my) return;   // asked again while this one was loading
+  if(els===null){ box.innerHTML=`<div class="wempty">Could not reach the map data just now. That is not the same as there being no &#8220;${esc(typed)}&#8221; &#8212; tap Find nearest again.</div>`; return; }
+  const found=namedRows(els, lat, lon, new Date().getDay());
+  if(!found.total){ box.innerHTML=`<div class="wempty">OpenStreetMap lists nothing named &#8220;${esc(typed)}&#8221; within ${NAME_SEARCH_M/1000}&#8201;km. It finds a place by the name or brand written in the map, so a place can exist and still be missing here.</div>`; return; }
+  box.innerHTML=`<div class="wloading">&#8220;${esc(typed)}&#8221;: the nearest ${found.top.length} of ${found.total} within ${NAME_SEARCH_M/1000}&#8201;km</div>`
+    +found.top.map(place=>namedCardHTML(place, wrap.dataset.stn)).join("")
+    +`<div class="wempty">Nearest in a straight line, which is not always the quickest to reach: plan the trip to see the real connection. Hours are what OpenStreetMap lists and can be out of date.</div>`;
+}
+/* The trip: find the stop nearest the PLACE, then hand both ends to the planner that already
+   exists. Nothing here computes a connection of its own. */
+async function tripToPlace(btn,placeLat,placeLon){
+  const wrap=btn.closest(".wonders"), from=wrap.dataset.stn, msg=btn.parentElement.querySelector(".wtripmsg");
+  msg.textContent="finding the nearest stop…";
+  let stops;
+  try{ stops=await nearbyStops(+placeLat,+placeLon); }
+  catch(e){ msg.textContent="The stop lookup failed, which is not the same as no stop being there. Tap again."; return; }
+  if(!stops.length){ msg.textContent="The timetable knows no stop near this place."; return; }
+  const stop=stops[0];
+  if(!from || stop.name===from){
+    msg.textContent="Its nearest stop is this one"+(stop.distance!=null?", about "+Math.round(stop.distance)+" m away":"")+": no trip to plan.";
+    return;
+  }
+  fromName=from; toName=stop.name;
+  $("iFrom").value=fromName; $("iTo").value=toName;
+  $("fFrom").classList.add("has"); $("fTo").classList.add("has");
+  setTab("jrn");
+  setWhen("now");                    // replans as its last act
+  scrollTo({top:0,behavior:"smooth"});
 }
 
 function wonderCard(w,i){

@@ -10,6 +10,7 @@ Overpass servers for OpenStreetMap data.
 | `food_around_stop.py` | Everything to eat or buy food at around a stop, nearest first | `python food_around_stop.py "Rümlang, Bäuler" 1000` |
 | `nearest_by_name.py` | The nearest places of one name or brand around a stop | `python nearest_by_name.py "Kloten, zum Wilden Mann" "Subway" 8000` |
 | `food_real_run.mjs` | What the app's own *Food & shops near* code shows for a coordinate today, on live data | `node --import ./with_ua.mjs food_real_run.mjs ../../app.js 47.3779 8.5403 "Zürich HB"` |
+| `name_real_run.mjs` | What the app's own *Find nearest* code returns for a name around a coordinate, on live data | `node --import ./with_ua.mjs name_real_run.mjs ../../app.js 47.453545 8.580196 "Subway"` |
 
 `with_ua.mjs` gives Node a client name. The public Overpass servers refuse Node's default
 one (406 or 429); a browser sends its own, so the app itself is not affected.

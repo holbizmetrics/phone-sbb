@@ -35,6 +35,7 @@ for (const [fn, what] of [
   ["overpassToilets", "toilets near a station"],
   ["layoverSpots", "layover step-out"],
   ["overpassFood", "food & shops"],
+  ["overpassNamed", "nearest place by name"],
 ]) chk(`${fn}: ${what} asks without an output cap`, uncapped(grab(fn)), grab(fn).match(/out center[^`]*/)?.[0]);
 
 // The en-route lookup searches a box along the whole route and is NOT a nearest-N list:

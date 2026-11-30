@@ -140,6 +140,11 @@ Turn the toggle off any time for the plain, single-list view.
   list nothing for today). A mark appears only when the
   hours are in a plain form the app can read; otherwise the map's own text is shown.
   No hours listed is said as unknown. Public holidays are not checked.
+- **Find a place by name** — at the bottom of the food panel: type a name (a shop, a
+  restaurant chain), tap *Find nearest*, and get the nearest three within 8 km from
+  OpenStreetMap, with how many matched in all. Nearest means a straight line, and the
+  panel says so: each result has a button that hands the trip to the planner, from this
+  station to the stop nearest the place. It runs on a tap or Enter, never while typing.
 - **Toilets near here** — under the departure board and under a planned journey:
   public toilets within 500 m from OpenStreetMap, nearest first, with fee,
   wheelchair access and opening hours when the map knows them. An absent tag stays
