@@ -42,7 +42,7 @@ const DAILY = (days) => ({
 const TWO = DAILY([{ d: "2026-07-25", rise: "05:56", set: "21:03" },
                    { d: "2026-07-26", rise: "05:57", set: "21:01" }]);
 
-function build({ daily = TWO, when = "", to = "Brig", from = "Bern", coord = { x: 46.31, y: 7.98 }, now = "2026-07-25T09:00" } = {}) {
+function build({ daily = TWO, when = "", to = "Brig", from = "Bern", coord = { x: 46.31, y: 7.98 }, now = "2026-07-25T09:00", locErr = null } = {}) {
   const els = {};
   const mk = () => {
     const cl = new Set();
@@ -52,12 +52,12 @@ function build({ daily = TWO, when = "", to = "Brig", from = "Bern", coord = { x
   };
   for (const id of ["jrnOut", "sunHint", "segSun", "segRise", "segNow", "segDep", "segArr", "whenAt", "whenClear"]) els[id] = mk();
   const planned = [];
-  const m = new Function("ELS", "PLANNED", "DAILY", "COORD", "NOWLOCAL", `
+  const m = new Function("ELS", "PLANNED", "DAILY", "COORD", "NOWLOCAL", "LOCERR", `
     const $ = (id) => ELS[id];
     let whenValue = ${JSON.stringify(when)}, whenMode = "now";
     const toName = ${JSON.stringify(to)}, fromName = ${JSON.stringify(from)};
     const jrnConns = [];
-    const locations = async () => COORD ? [{ coordinate: COORD }] : [];
+    const locations = async () => { if (LOCERR) throw new Error(LOCERR); return COORD ? [{ coordinate: COORD }] : []; };
     const destWeather = async () => DAILY ? { hourly: null, daily: DAILY } : null;
     const planJourney = () => PLANNED.push(whenValue);
     /* Freeze the clock: the roll-to-tomorrow branch is time-dependent and a test
@@ -85,7 +85,7 @@ function build({ daily = TWO, when = "", to = "Brig", from = "Bern", coord = { x
     ${grab("setWhenSun")}
     ${grab("sunWhyEmpty")}
     return { setWhenSun, sunFor, sunWhyEmpty, state: () => ({ whenValue, whenMode, sunTarget }) };
-  `)(els, planned, daily, coord, now);
+  `)(els, planned, daily, coord, now, locErr);
   return { ...m, els, planned, hint: () => els.sunHint.innerHTML };
 }
 
@@ -236,6 +236,29 @@ chk("a hand-edited time drops the sun explanation", /sunTarget=null;\s*\/\/ hand
 // original bug here, and it is invisible to every behavioural assertion above
 chk("the two buttons carry different glyphs", /&#127751; Sunset/.test(src) && /&#127749; Sunrise/.test(src),
   "sunset is U+1F307 and sunrise is U+1F305 -- 127749 on both is the old mislabel");
+
+// Row 580 slice 2: a station lookup that FAILED is not a place that does not exist.
+// Before 2026-12-01 a refused or dead lookup was swallowed into [] and the user read
+// "Could not place Brig on the map" -- a sentence about the place, when the fault was
+// the service. Three causes, three sentences. jrnConns is empty in this harness, so
+// the lookup is the only route to a coordinate.
+{
+  const dead = build({ coord: null, locErr: "Failed to fetch" });
+  await dead.setWhenSun("set");
+  chk("lookup outage: does NOT say the place could not be placed", !/Could not place/.test(dead.hint()), dead.hint());
+  chk("lookup outage: says the lookup could not be reached", /could not reach the station lookup/i.test(dead.hint()), dead.hint());
+  chk("lookup outage: says it is not a no", /not a &quot;no&quot;/.test(dead.hint()), dead.hint());
+  chk("lookup outage: no replan", dead.planned.length === 0, JSON.stringify(dead.planned));
+  const limited = build({ coord: null, locErr: "HTTP 429" });
+  await limited.setWhenSun("rise");
+  chk("lookup 429: names the rate limit", /rate-limiting/i.test(limited.hint()), limited.hint());
+  chk("lookup 429: does not say the place could not be placed", !/Could not place/.test(limited.hint()), limited.hint());
+  // CONTROL: an ANSWERED empty lookup keeps the old, true sentence
+  const empty = build({ coord: null });
+  await empty.setWhenSun("set");
+  chk("control: an answered-empty lookup still says it could not place the stop", /Could not place/.test(empty.hint()), empty.hint());
+  chk("control: answered-empty is not called an outage", !/not a &quot;no&quot;/.test(empty.hint()), empty.hint());
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

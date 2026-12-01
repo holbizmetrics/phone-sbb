@@ -1139,9 +1139,20 @@ async function setWhenSun(which){
   const btn=$(btnId); if(btn) btn.classList.add("busy");
   try{
     say("");
+    /* A lookup that FAILED is not a place that does not exist: three causes, three
+       sentences (refused / unreachable / answered with nothing). Same rule as errBox. */
+    let lookErr=null;
     const probe = jrnConns[0]?.to?.station?.coordinate
-      || (await locations(toName).catch(()=>[]))[0]?.coordinate;
-    if(!probe||!probe.x){ say(`Could not place ${esc(shortStop(toName))} on the map, so there is no ${W.word} to look up.`); return; }
+      || (await locations(toName).catch(e=>{ lookErr=e; return []; }))[0]?.coordinate;
+    if(!probe||!probe.x){
+      const nm=esc(shortStop(toName)), why=(lookErr&&lookErr.message)||"";
+      say(!lookErr
+        ? `Could not place ${nm} on the map, so there is no ${W.word} to look up.`
+        : /^HTTP 429/.test(why)
+          ? `The timetable service is rate-limiting us, so ${nm} could not be placed yet &#8212; not a &quot;no&quot;. Wait a minute and tap again.`
+          : `Could not reach the station lookup to place ${nm} &#8212; an outage, not a &quot;no&quot;. Tap again.`);
+      return;
+    }
     const wx=await destWeather(probe.x, probe.y);
     const days=(wx && wx.daily && Array.isArray(wx.daily.time)) ? wx.daily.time : [];
     if(!days.length){ say(`The forecast service did not answer, so ${W.word} is unknown right now.`); return; }
@@ -4388,7 +4399,13 @@ async function fillSummit(panel,ci){
           ? `<div class="smcav">Could not load the week&#8217;s outlook &#8212; an outage, not a &quot;no&quot;.</div>`
           : bestDayHTML(days))
       + smSeeHTML(co);
-  }catch(e){ box.innerHTML=""; }
+  }catch(e){
+    /* Every request above is already guarded, so this only catches a fault in the
+       card's own code. Blank would read as "not a mountain trip"; "outage" would
+       name the wrong cause. Say what is true. */
+    if(panel.dataset.open!=="1") return;
+    box.innerHTML=`<div class="smcav">Could not draw this card (${esc((e&&e.message)||"error")}) &#8212; a fault in the app, not a verdict on the mountain.</div>`;
+  }
 }
 /* ---------- last way back ----------
    The question an excursion actually ends on. Two things make it non-obvious

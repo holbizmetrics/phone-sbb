@@ -50,7 +50,7 @@ const conn = (cats, alt = 2000, name = "Gornergrat") => ({
   to: { station: { name, coordinate: { x: 45.983, y: 7.784 } }, arrival: "2026-07-25T11:00:00+02:00" },
 });
 
-function build({ elev = [3089], hourly = null, code = 0 } = {}) {
+function build({ elev = [3089], hourly = null, code = 0, boom = false } = {}) {
   const box = { innerHTML: "" };
   const panel = { dataset: { open: "1" }, querySelector: () => box };
   const H = hourly || {
@@ -58,7 +58,7 @@ function build({ elev = [3089], hourly = null, code = 0 } = {}) {
     weather_code: [code, code], temperature_2m: [8, 8],
     apparent_temperature: [6, 6], precipitation_probability: [10, 10], wind_speed_10m: [12, 12],
   };
-  const m = new Function("PANEL", "ELEV", "HOURLY", "CONNS", `
+  const m = new Function("PANEL", "ELEV", "HOURLY", "CONNS", "BOOM", `
     let jrnConns = CONNS;
     const $ = () => null;
     ${grab("esc")}
@@ -78,10 +78,10 @@ function build({ elev = [3089], hourly = null, code = 0 } = {}) {
     // this suite tests the today-card; the week strip has its own suite (summit-days.mjs)
     const dayOutlook = async () => { throw new Error("no outlook in this harness"); };
     const bestDayHTML = () => "";
-    const smSeeHTML = () => "";   // the check-for-yourself row has its own checks (summit-days.mjs)
+    const smSeeHTML = () => { if (BOOM) throw new TypeError("planted render bug"); return ""; };   // the check-for-yourself row has its own checks (summit-days.mjs)
     ${grab("fillSummit")}
     return { fillSummit, mountainLegs, summitVerdict, SUMMIT_MIN_M, setConns:(c)=>{jrnConns=c;} };
-  `)(panel, elev, H, []);
+  `)(panel, elev, H, [], boom);
   return { ...m, panel, box, html: () => box.innerHTML };
 }
 
@@ -185,6 +185,27 @@ chk("wxAt hands out the raw code", /\bcode, ?emoji:wxEmoji\(code\)/.test(src),
   "without the code, judging the weather means parsing English back into numbers");
 for (const cls of ["smtitle", "smbits", "smv", "summitbox"]) {
   chk(`.${cls} is styled`, new RegExp(`\\.${cls}[\\s{:,]`).test(src), "rendered but has no CSS rule");
+}
+
+// Row 580 slice 2: a BUG inside the card must not look like "not a mountain trip".
+// Every network call in fillSummit is already guarded (weather and elevation give
+// null, the outlook gives "unreachable"), so its catch only ever sees a code error.
+// It used to blank the box -- the same picture as "this is not an excursion".
+// It must say something, and must NOT call it an outage: that would be a wrong cause.
+{
+  const t = build({ boom: true }); t.setConns([conn(["CC"])]);
+  await t.fillSummit(t.panel, 0);
+  chk("render bug: the card is not silently blank", t.html().trim() !== "", JSON.stringify(t.html()));
+  chk("render bug: it says the card hit an error", /could not draw this card/i.test(t.html()), t.html());
+  chk("render bug: it does NOT blame the network", !/outage|could not reach|connection/i.test(t.html()), t.html());
+  // CONTROL: a journey that is not an excursion still says nothing at all
+  const flat = build({ boom: true }); flat.setConns([conn(["IC"])]);
+  await flat.fillSummit(flat.panel, 0);
+  chk("control: not a mountain trip stays silent even with the planted bug", flat.html() === "", flat.html());
+  // CONTROL: a card closed while loading is not painted over
+  const shut = build({ boom: true }); shut.setConns([conn(["CC"])]); shut.panel.dataset.open = "0";
+  await shut.fillSummit(shut.panel, 0);
+  chk("control: a closed card is not written to", shut.html() === "", shut.html());
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
