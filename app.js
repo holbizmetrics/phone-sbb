@@ -2317,7 +2317,9 @@ function destWeather(lat,lon){
   // widened hourly set: the extra fields cost nothing (same single request) and
   // are what the tap-to-detail overlay reads.
   if(!wxCache[k]) wxCache[k]=fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,weather_code,apparent_temperature,precipitation_probability,wind_speed_10m&daily=sunrise,sunset&forecast_days=2&timezone=auto`)
-    .then(r=>r.json()).then(d=>({hourly:d.hourly, daily:d.daily})).catch(()=>null);
+    .then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(d=>({hourly:d.hourly, daily:d.daily}))
+    .catch(()=>{ delete wxCache[k]; return null; });   // an outage must not be cached as "no forecast": the next tap asks again
   return wxCache[k];
 }
 function wxAt(hourly, arrIso, sunCarry){
@@ -2388,7 +2390,9 @@ const aqCache={};
 function destAir(lat,lon){
   const k=lat+","+lon;
   if(!aqCache[k]) aqCache[k]=fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=european_aqi,${Object.keys(AQ_POLLEN).join(",")}&forecast_days=4&timezone=auto`)
-    .then(r=>r.json()).then(d=>d&&d.hourly?d.hourly:null).catch(()=>null);
+    .then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(d=>d&&d.hourly?d.hourly:null)
+    .catch(()=>{ delete aqCache[k]; return null; });   // an outage must not be cached as "no air data"
   return aqCache[k];
 }
 function aqAt(hourly, arrIso){
@@ -3386,11 +3390,12 @@ function wikiSummary(title,lang){
   wikiCache[key]=(async()=>{
     try{
       const r=await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g,"_"))}`);
-      if(!r.ok) return null;
+      if(r.status===404) return null;                       // a real "no article": stays cached
+      if(!r.ok) throw new Error("HTTP "+r.status);
       const d=await r.json();
       if(d.type==="disambiguation") return null;
       return d;
-    }catch(e){ return null; }
+    }catch(e){ delete wikiCache[key]; return null; }        // an outage is NOT "no article": the next card asks again
   })();
   return wikiCache[key];
 }
@@ -4055,7 +4060,9 @@ function routeElevation(pts){
   if(!elevCache[key]){
     const la=pts.map(p=>p.y.toFixed(4)).join(","), lo=pts.map(p=>p.x.toFixed(4)).join(",");
     elevCache[key]=fetch(`https://api.open-meteo.com/v1/elevation?latitude=${la}&longitude=${lo}`)
-      .then(r=>r.json()).then(d=>Array.isArray(d.elevation)?d.elevation:null).catch(()=>null);
+      .then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+      .then(d=>Array.isArray(d.elevation)?d.elevation:null)
+      .catch(()=>{ delete elevCache[key]; return null; });   // an outage must not be cached as "no elevation"
   }
   return elevCache[key];
 }
